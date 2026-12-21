@@ -1,0 +1,42 @@
+name: W4 checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    if: github.head_ref != 'codex/skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Simulate failure
+        if: github.head_ref == 'codex/failed'
+        run: exit 1
+      - name: Allow manual cancellation
+        if: github.head_ref == 'codex/cancelled'
+        run: sleep 150
+      - name: Positive control
+        run: echo 'Synthetic check completed'
+  gate:
+    name: W4 Quality Gate
+    needs: [probe]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every expected result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EXPECT_EXTRA: ${{ github.head_ref == 'codex/missing' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          jobs = json.loads(os.environ['RESULTS'])
+          required = ['probe']
+          if os.environ['EXPECT_EXTRA'] == 'true':
+              required.append('absent')
+          results = {k: jobs.get(k, {}).get('result', 'missing') for k in required}
+          print(results)
+          sys.exit(0 if all(v == 'success' for v in results.values()) else 1)
+          PY
